@@ -1,0 +1,38 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Главная база",
+        "is_primary": true
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [44.4950, 48.6950]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "База север",
+        "is_primary": false
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [44.5750, 48.7550]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "База восток",
+        "is_primary": false
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [44.5750, 48.7050]
+      }
+    }
+  ]
+}

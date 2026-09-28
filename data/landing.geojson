@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "База 1",
+        "is_primary": true
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [30.3005, 60.0005]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "База 2 (резерв)",
+        "is_primary": false
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [30.3290, 60.0190]
+      }
+    }
+  ]
+}

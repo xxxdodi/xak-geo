@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Скальный хребет",
+        "height_m": 800,
+        "buffer_m": 50
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [43.3460, 43.3460],
+            [43.3480, 43.3460],
+            [43.3490, 43.3490],
+            [43.3470, 43.3490],
+            [43.3460, 43.3460]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Высокий перевал",
+        "height_m": 1200,
+        "buffer_m": 80
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [43.3550, 43.3480],
+            [43.3570, 43.3480],
+            [43.3575, 43.3510],
+            [43.3555, 43.3510],
+            [43.3550, 43.3480]
+          ]
+        ]
+      }
+    }
+  ]
+}

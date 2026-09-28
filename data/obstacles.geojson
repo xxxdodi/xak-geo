@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Высотное препятствие",
+        "height_m": 120,
+        "buffer_m": 30
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [30.3050, 60.0150],
+            [30.3070, 60.0150],
+            [30.3070, 60.0170],
+            [30.3050, 60.0170],
+            [30.3050, 60.0150]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Большая зона съёмки" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [44.5000, 48.7000],
+            [44.5700, 48.7000],
+            [44.5700, 48.7500],
+            [44.5000, 48.7500],
+            [44.5000, 48.7000]
+          ]
+        ]
+      }
+    }
+  ]
+}

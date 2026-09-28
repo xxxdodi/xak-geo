@@ -1,0 +1,55 @@
+# Конфигурация миссии (пример)
+zone: data/zone.geojson
+no_fly_zones: data/no_fly.geojson
+obstacles: data/obstacles.geojson
+landing_sites: data/landing.geojson
+dem: null  # путь к GeoTIFF или null для плоской поверхности
+
+mission:
+  survey_kind: rgb
+  gsd_m: 0.05
+  overlap_along: 0.7
+  overlap_across: null  # null = использовать умолчание по виду съёмки
+  wind_direction_deg: 90
+  wind_speed_mps: 5
+  transit_altitude_m: 250
+  reserve_energy_ratio: 0.2
+  turnaround_buffer_m: 100
+  mode: min_time  # min_time | min_flight_time
+
+camera:
+  name: Sony A7R IV (синтетика)
+  focal_length_mm: 35
+  sensor_width_mm: 36
+  sensor_height_mm: 24
+  image_width_px: 9504
+  image_height_px: 6336
+
+uavs:
+  - name: geoscan-201
+    uav_type: plane
+    speed_mps: 22.0
+    max_flight_time_s: 7200
+    turn_radius_m: 150
+    min_altitude_m: 50
+    max_altitude_m: 500
+    max_wind_mps: 12
+    energy_wh: 500
+    power_w: 250
+  - name: geoscan-401
+    uav_type: multirotor
+    speed_mps: 12.0
+    max_flight_time_s: 2400
+    turn_radius_m: 0
+    min_altitude_m: 30
+    max_altitude_m: 300
+    max_wind_mps: 10
+    energy_wh: 300
+    power_w: 450
+
+output:
+  geojson: output/mission.geojson
+  kml: output/mission.kml
+  report: output/report.json
+
+start_time: "2026-09-18T08:00:00"

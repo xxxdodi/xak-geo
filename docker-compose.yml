@@ -1,0 +1,10 @@
+services:
+  planner:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data:ro
+      - ./config:/app/config:ro
+      - ./output:/app/output
+    command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

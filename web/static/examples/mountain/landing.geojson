@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "База в долине",
+        "is_primary": true
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [43.3400, 43.3400]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Резервная база",
+        "is_primary": false
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [43.3650, 43.3400]
+      }
+    }
+  ]
+}

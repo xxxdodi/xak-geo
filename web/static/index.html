@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ГК Геоскан — Планировщик полётов БВС</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.111/Build/Cesium/Cesium.js"></script>
+    <link href="https://cesium.com/downloads/cesiumjs/releases/1.111/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+</head>
+<body>
+    <div id="sidebar">
+        <h1>Планировщик БВС</h1>
+
+        <section>
+            <h2>Сценарии</h2>
+            <div id="scenarioButtons">
+                <button type="button" data-scenario="basic">Базовый</button>
+                <button type="button" data-scenario="mountain">Горы</button>
+                <button type="button" data-scenario="fleet">Большой флот</button>
+            </div>
+        </section>
+
+        <section>
+            <h2>Входные данные</h2>
+            <label>Зона съёмки (GeoJSON/KML)</label>
+            <input type="file" id="zoneFile" accept=".geojson,.json,.kml">
+            <label>Запретные зоны</label>
+            <input type="file" id="noFlyFile" accept=".geojson,.json,.kml">
+            <label>Высотные препятствия</label>
+            <input type="file" id="obstacleFile" accept=".geojson,.json,.kml">
+            <label>Точки взлёта/посадки</label>
+            <input type="file" id="landingFile" accept=".geojson,.json,.kml">
+            <label>Цифровая модель рельефа (GeoTIFF)</label>
+            <input type="file" id="demFile" accept=".tif,.tiff,.geotiff">
+        </section>
+
+        <section>
+            <h2>Параметры миссии</h2>
+            <label>Вид съёмки</label>
+            <select id="surveyKind">
+                <option value="rgb">RGB</option>
+                <option value="multispectral">Мультиспектр</option>
+                <option value="ir">ИК</option>
+                <option value="lidar">Лидар</option>
+            </select>
+            <label>GSD, м/пикс</label>
+            <input type="number" id="gsd" value="0.10" step="0.01" min="0.001">
+            <label>Продольное перекрытие</label>
+            <input type="number" id="overlapAlong" value="0.7" step="0.05" min="0" max="0.99">
+            <label>Направление ветра, °</label>
+            <input type="number" id="windDir" value="90" step="1">
+            <label>Скорость ветра, м/с</label>
+            <input type="number" id="windSpeed" value="5" step="1">
+            <label>Высота перелёта, м</label>
+            <input type="number" id="transitAlt" value="250" step="10">
+            <label>Режим оптимизации</label>
+            <select id="mode">
+                <option value="min_time">Минимум времени</option>
+                <option value="min_flight_time">Минимум налёта</option>
+            </select>
+            <label>Начало миссии</label>
+            <input type="datetime-local" id="startTime" value="2026-09-18T08:00">
+        </section>
+
+        <section>
+            <h2>Парк БВС</h2>
+            <textarea id="uavs" rows="6">[
+  {"name":"quad-1","uav_type":"multirotor","speed_mps":12,"max_flight_time_s":2400,"energy_wh":300,"power_w":450},
+  {"name":"plane-1","uav_type":"plane","speed_mps":22,"max_flight_time_s":7200,"energy_wh":500,"power_w":250}
+]</textarea>
+        </section>
+
+        <section>
+            <h2>Камера</h2>
+            <textarea id="camera" rows="4">{"name":"test","focal_length_mm":35,"sensor_width_mm":36,"sensor_height_mm":24,"image_width_px":9504,"image_height_px":6336}</textarea>
+        </section>
+
+        <button id="planBtn">Построить план</button>
+        <button id="clearBtn">Очистить карту</button>
+        <button id="tiltBtn">Вид сбоку</button>
+        <button id="topBtn">Вид сверху</button>
+
+        <section id="analytics" class="hidden">
+            <h2>Аналитика</h2>
+            <div id="analyticsContent"></div>
+        </section>
+    </div>
+
+    <div id="cesiumContainer">
+        <div id="coords">Широта -- | Долгота -- | Высота -- м</div>
+        <div id="legend">
+            <h3>Легенда</h3>
+            <div><span class="legend-color" style="background:#00ff00"></span> Зона съёмки</div>
+            <div><span class="legend-color" style="background:#ff0000"></span> Запретная зона</div>
+            <div><span class="legend-color" style="background:#ffa500"></span> Препятствие</div>
+            <div><span class="legend-color" style="background:#1e90ff; border-radius:50%"></span> Точка взлёта/посадки</div>
+            <div><span class="legend-line" style="background:#ffffff"></span> Сплошная — съёмка</div>
+            <div><span class="legend-line" style="background:repeating-linear-gradient(90deg,#ffffff 0 4px,transparent 4px 8px)"></span> Пунктир — перелёт</div>
+            <div><span class="legend-line" style="background:linear-gradient(90deg,#000,#fff,#000)"></span> Тонкая — возврат</div>
+            <div id="uavLegend"></div>
+        </div>
+    </div>
+    <div id="loader" class="hidden">Расчёт...</div>
+
+    <script src="/static/app.js?v=31"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Зона съёмки" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [30.3000, 60.0000],
+            [30.3300, 60.0000],
+            [30.3300, 60.0200],
+            [30.3000, 60.0200],
+            [30.3000, 60.0000]
+          ]
+        ]
+      }
+    }
+  ]
+}

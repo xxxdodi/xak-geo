@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Горная зона съёмки" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [43.3450, 43.3450],
+            [43.3600, 43.3450],
+            [43.3600, 43.3600],
+            [43.3450, 43.3600],
+            [43.3450, 43.3450]
+          ]
+        ]
+      }
+    }
+  ]
+}

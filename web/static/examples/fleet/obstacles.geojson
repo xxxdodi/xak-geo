@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Вышка",
+        "height_m": 150,
+        "buffer_m": 100
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [44.5100, 48.7350],
+            [44.5120, 48.7350],
+            [44.5120, 48.7370],
+            [44.5100, 48.7370],
+            [44.5100, 48.7350]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "ЛЭП",
+        "height_m": 80,
+        "buffer_m": 60
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [44.5500, 48.7050],
+            [44.5520, 48.7050],
+            [44.5530, 48.7450],
+            [44.5510, 48.7450],
+            [44.5500, 48.7050]
+          ]
+        ]
+      }
+    }
+  ]
+}

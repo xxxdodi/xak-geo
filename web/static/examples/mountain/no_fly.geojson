@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Запретная зона (северная граница)",
+        "altitude_min_m": 0,
+        "altitude_max_m": 6000,
+        "time_start": "2026-09-18T06:00:00",
+        "time_end": "2026-09-18T18:00:00"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [43.3480, 43.3610],
+            [43.3520, 43.3610],
+            [43.3520, 43.3650],
+            [43.3480, 43.3650],
+            [43.3480, 43.3610]
+          ]
+        ]
+      }
+    }
+  ]
+}

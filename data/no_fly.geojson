@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Запретная зона (временная)",
+        "altitude_min_m": 0,
+        "altitude_max_m": 500,
+        "time_start": "2026-09-18T10:00:00",
+        "time_end": "2026-09-18T12:00:00"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [30.3150, 60.0050],
+            [30.3200, 60.0050],
+            [30.3200, 60.0100],
+            [30.3150, 60.0100],
+            [30.3150, 60.0050]
+          ]
+        ]
+      }
+    }
+  ]
+}

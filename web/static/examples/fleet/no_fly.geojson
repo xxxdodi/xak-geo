@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Временная запретная зона",
+        "altitude_min_m": 0,
+        "altitude_max_m": 500,
+        "time_start": "2026-09-18T06:00:00",
+        "time_end": "2026-09-18T18:00:00"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [44.5300, 48.7150],
+            [44.5400, 48.7150],
+            [44.5400, 48.7250],
+            [44.5300, 48.7250],
+            [44.5300, 48.7150]
+          ]
+        ]
+      }
+    }
+  ]
+}
