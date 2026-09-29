@@ -97,7 +97,16 @@ def main (config :str ,mode :str ,output_dir :str ):
     click .echo (f"Режим: {mission_cfg .mode }, GSD: {mission_cfg .gsd_m } м/пикс")
 
     plan =build_plan (zone ,no_fly ,obstacles ,landing_sites ,uavs ,camera ,mission_cfg ,dem ,start_time )
-    ok ,errors =validate_plan (plan ,no_fly ,obstacles ,landing_sites ,uavs ,mission_cfg .reserve_energy_ratio )
+    ok ,errors =validate_plan (plan ,no_fly ,obstacles ,landing_sites ,uavs ,mission_cfg .reserve_energy_ratio ,dem ,mission_cfg .planning_vertical_m ())
+    if not ok and mission_cfg .mode =="min_time":
+        from src .planner .scheduler import schedule_flights 
+        plan .flights =schedule_flights (plan .flights ,"min_flight_time",start_time )
+        ok ,errors =validate_plan (plan ,no_fly ,obstacles ,landing_sites ,uavs ,mission_cfg .reserve_energy_ratio ,dem ,mission_cfg .planning_vertical_m ())
+        if ok :
+            plan .warnings .append ("План переведён в последовательный режим после проверки конфликтов")
+            plan .analytics .total_time_s =max (
+                (f .start_time -start_time ).total_seconds ()+f .duration_s for f in plan .flights 
+            )
     if not ok :
         click .secho ("НАЙДЕНЫ НАРУШЕНИЯ:",fg ="red")
         for e in errors :
@@ -127,7 +136,9 @@ def main (config :str ,mode :str ,output_dir :str ):
     "flights":[
     {
     "uav_name":f .uav_name ,
+    "uav_id":f .uav_id ,
     "uav_model":f .uav_model ,
+    "uav_type":f .uav_type .value ,
     "start_time":f .start_time .isoformat (),
     "duration_min":round (f .duration_s /60.0 ,2 ),
     "length_km":round (f .length_m /1000.0 ,3 ),

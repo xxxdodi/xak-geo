@@ -42,7 +42,8 @@ class Camera (BaseModel ):
 class UavModel (BaseModel ):
     name :str 
     uav_type :UavType 
-    speed_mps :float =Field (...,gt =0 ,description ="Крейсерская скорость, м/с")
+    count :int =Field (1 ,ge =1 ,description ="Количество одинаковых бортов во входной конфигурации")
+    speed_mps :float =Field (...,gt =0 ,description ="Воздушная крейсерская скорость, м/с")
     max_flight_time_s :float =Field (...,gt =0 ,description ="Максимальное время полёта, с")
     turn_radius_m :float =Field (0.0 ,ge =0 ,description ="Радиус разворота, м (0 для коптера)")
     min_altitude_m :float =Field (30.0 ,ge =0 ,description ="Минимальная высота AGL, м")
@@ -68,6 +69,20 @@ class UavModel (BaseModel ):
 
     def is_feasible_altitude (self ,altitude_m :float )->bool :
         return self .min_altitude_m <=altitude_m <=self .max_altitude_m 
+
+class UavInstance (BaseModel ):
+    uav_id :str 
+    model :UavModel 
+    landing_site :Optional [str ]=None 
+
+    @classmethod 
+    def expand_models (cls ,models :List [UavModel ])->List ["UavInstance"]:
+        instances =[]
+        for model in models :
+            for index in range (model .count ):
+                suffix =f"#{index +1 }"if model .count >1 else ""
+                instances .append (cls (uav_id =f"{model .name }{suffix }",model =model ))
+        return instances 
 
 class NoFlyZone (BaseModel ):
     name :str =""
@@ -108,8 +123,13 @@ class MissionConfig (BaseModel ):
     overlap_across :Optional [float ]=None 
     wind_direction_deg :float =Field (0.0 ,ge =0 ,lt =360 ,description ="Направление ветра, град")
     wind_speed_mps :float =Field (0.0 ,ge =0 ,description ="Скорость ветра, м/с")
-    transit_altitude_m :Optional [float ]=None 
+    transit_altitude_m :Optional [float ]=Field (None ,ge =0 ,description ="Базовая высота транзита AGL, м")
+    regulatory_vertical_m :float =Field (100.0 ,gt =0 )
+    vertical_margin_m :float =Field (20.0 ,ge =0 )
     reserve_energy_ratio :float =Field (0.2 ,ge =0 ,lt =1 )
+
+    def planning_vertical_m (self )->float :
+        return self .regulatory_vertical_m +self .vertical_margin_m 
     turnaround_buffer_m :float =100.0 
     mode :str =Field ("min_time",pattern ="^(min_time|min_flight_time)$")
 
@@ -141,7 +161,9 @@ class FlightSegment (BaseModel ):
 
 class Flight (BaseModel ):
     uav_name :str 
+    uav_id :str 
     uav_model :str 
+    uav_type :UavType 
     start_time :datetime 
     segments :List [FlightSegment ]
     landing_site :Optional [str ]=None 

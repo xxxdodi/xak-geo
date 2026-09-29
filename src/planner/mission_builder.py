@@ -11,6 +11,7 @@ from shapely .affinity import rotate
 from src .models import (
 Camera ,
 UavModel ,
+UavInstance ,
 MissionConfig ,
 NoFlyZone ,
 Obstacle ,
@@ -29,13 +30,14 @@ preferred_line_angle ,
 sort_lines_avoiding ,
 )
 from src .io .dem import DEM 
-from src .planner .energy import available_flight_time ,flight_energy_model 
+from src .planner .energy import available_flight_time ,flight_energy_model ,line_ground_speed_mps 
 from src .planner .scheduler import schedule_flights 
 
 TAKEOFF_TIME_S =60.0 
 LANDING_TIME_S =60.0 
 MIN_SEGMENT_M =5.0 
 EPOCH =datetime (1970 ,1 ,1 )
+MAX_WINDOW_REPLANS =3 
 
 def _filter_feasible_uavs (
 uavs :List [UavModel ],
@@ -218,10 +220,14 @@ line :LineString ,
 altitude_m :float ,
 elapsed_s :float ,
 uav :UavModel ,
+config :MissionConfig ,
 )->Tuple [List [Point3D ],float ,float ]:
     points =[]
     length =line .length 
-    duration =length /uav .speed_mps if uav .speed_mps >0 else 0.0 
+    ground_speed =line_ground_speed_mps (uav ,line ,config .wind_speed_mps ,config .wind_direction_deg )
+    if ground_speed is None :
+        raise ValueError ("БВС не может выдержать направление участка при заданном ветре")
+    duration =length /ground_speed 
     coords =list (line .coords )
     n =max (1 ,len (coords )-1 )
     for i ,_ in enumerate (coords ):
@@ -382,6 +388,7 @@ site_name :str ,
 altitude_m :float ,
 transit_altitude_m :float ,
 uav :UavModel ,
+config :MissionConfig ,
 projector :Projector ,
 dem :DEM ,
 forbidden_for_transit :List [Polygon ]=None ,
@@ -412,7 +419,7 @@ forbidden_for_return :List [Polygon ]=None ,
     forbidden_for_return =forbidden_for_return if forbidden_for_return is not None else forbidden_for_transit 
 
     if return_altitude_m is None :
-        return_altitude_m =max (30.0 ,min (altitude_m ,transit_altitude_m )-100.0 )
+        return_altitude_m =max (uav .min_altitude_m ,min (altitude_m ,transit_altitude_m )-100.0 )
 
     def _add_transit_segment (from_m :Tuple [float ,float ],to_m :Tuple [float ,float ],kind :SegmentKind ):
         nonlocal elapsed ,total_length ,total_duration 
@@ -426,13 +433,12 @@ forbidden_for_return :List [Polygon ]=None ,
             if detour is not None :
                 path =detour 
             else :
-                warnings .append (
-                f"Не удалось построить безопасный перелёт между точками "
-                f"{from_m } и {to_m }; использован прямой путь."
+                raise ValueError (
+                "Не удалось построить безопасный перелёт в обход запретных зон. "
+                "Добавьте площадку ближе к зоне, измените высоту/время или геометрию ограничений."
                 )
         transit_line =LineString (path )
-        transit_time =transit_line .length /uav .speed_mps if uav .speed_mps >0 else 0.0 
-        transit_pts ,_ ,_ =_line_to_3d (transit_line ,seg_alt ,elapsed ,uav )
+        transit_pts ,transit_time ,_ =_line_to_3d (transit_line ,seg_alt ,elapsed ,uav ,config )
         _set_wgs (transit_pts ,projector ,list (transit_line .coords ),dem )
         segments .append (FlightSegment (
         kind =kind ,
@@ -453,7 +459,7 @@ forbidden_for_return :List [Polygon ]=None ,
 
         _add_transit_segment (current_m ,start_m ,SegmentKind .TRANSIT )
 
-        survey_pts ,survey_dur ,survey_len =_line_to_3d (line ,altitude_m ,elapsed ,uav )
+        survey_pts ,survey_dur ,survey_len =_line_to_3d (line ,altitude_m ,elapsed ,uav ,config )
         _set_wgs (survey_pts ,projector ,coords ,dem )
         segments .append (FlightSegment (
         kind =SegmentKind .SURVEY ,
@@ -529,6 +535,7 @@ forbidden_for_return :List [Polygon ]=None ,
 def _flight_from_lines (
 lines :List [LineString ],
 uav :UavModel ,
+uav_id :str ,
 camera :Camera ,
 config :MissionConfig ,
 landing_sites :List [LandingSite ],
@@ -545,14 +552,19 @@ corridor_offset_m :float =0.0 ,
     altitude_m =camera .gsd_to_altitude (config .gsd_m )
 
     transit_alt =(config .transit_altitude_m or min (altitude_m +200.0 ,700.0 ))+corridor_offset_m 
+    if not uav .is_feasible_altitude (transit_alt ):
+        raise ValueError (
+            f"Эшелон {transit_alt :.0f} м AGL для {uav_id } вне диапазона "
+            f"[{uav .min_altitude_m :.0f}, {uav .max_altitude_m :.0f}] м AGL"
+        )
 
-    return_alt =max (30.0 ,min (altitude_m ,transit_alt )-100.0 )
+    return_alt =max (uav .min_altitude_m ,min (altitude_m ,transit_alt )-100.0 )
 
     first_lon ,first_lat =projector .unproject_point (*lines [0 ].coords [0 ])
     site_name ,site_point =_choose_landing_site (first_lon ,first_lat ,landing_sites ,projector )
 
     segments ,duration ,length ,warnings =_build_flight_segments (
-    lines ,site_point ,site_name ,altitude_m ,transit_alt ,uav ,projector ,dem ,
+    lines ,site_point ,site_name ,altitude_m ,transit_alt ,uav ,config ,projector ,dem ,
     forbidden_for_transit =forbidden_for_transit ,
     turnaround_buffer_m =config .turnaround_buffer_m or 0.0 ,
     return_altitude_m =return_alt ,
@@ -575,8 +587,10 @@ corridor_offset_m :float =0.0 ,
     else :
         reserve_ratio =0.0 
     return Flight (
-    uav_name =f"{uav .name }-{flight_index +1 }",
+    uav_name =f"{uav_id }-flight-{flight_index +1 }",
+    uav_id =uav_id ,
     uav_model =uav .name ,
+    uav_type =uav .uav_type ,
     start_time =EPOCH ,
     segments =segments ,
     landing_site =site_name ,
@@ -608,20 +622,26 @@ projector :Projector ,
     turn_r =uav .turn_radius_m or (0.0 if uav .hover ()else (config .turnaround_buffer_m or 0.0 ))
     detour_factor =1.15 
 
+    def _duration (line :LineString )->float :
+        speed =line_ground_speed_mps (uav ,line ,config .wind_speed_mps ,config .wind_direction_deg )
+        if speed is None :
+            return float ("inf")
+        return line .length /speed 
+
     def _estimate_chunk_time (chunk :List [LineString ],site :Point )->float :
         if not chunk :
             return 0.0 
         sx ,sy =projector .project_point (site .x ,site .y )
 
         t =TAKEOFF_TIME_S +LANDING_TIME_S 
-        t +=LineString ([Point (sx ,sy ),chunk [0 ].coords [0 ]]).length *detour_factor /uav .speed_mps 
+        t +=_duration (LineString ([Point (sx ,sy ),chunk [0 ].coords [0 ]]))*detour_factor 
         for i ,line in enumerate (chunk ):
-            t +=line .length /uav .speed_mps 
+            t +=_duration (line )
             if i +1 <len (chunk ):
-                t +=LineString ([line .coords [-1 ],chunk [i +1 ].coords [0 ]]).length *detour_factor /uav .speed_mps 
+                t +=_duration (LineString ([line .coords [-1 ],chunk [i +1 ].coords [0 ]]))*detour_factor 
                 if turn_r >0 :
                     t +=pi *turn_r /uav .speed_mps 
-        t +=LineString ([chunk [-1 ].coords [-1 ],Point (sx ,sy )]).length *detour_factor /uav .speed_mps 
+        t +=_duration (LineString ([chunk [-1 ].coords [-1 ],Point (sx ,sy )]))*detour_factor 
         return t 
 
     first_lon ,first_lat =projector .unproject_point (*lines [0 ].coords [0 ])
@@ -688,7 +708,7 @@ angle_deg :float ,
             pieces .append (rotate (piece ,angle_deg ,origin =origin ,use_radians =False ))
     return pieces if pieces else [zone ]
 
-def build_plan (
+def _build_plan_single (
 zone :Polygon ,
 no_fly_zones :List [NoFlyZone ],
 obstacles :List [Obstacle ],
@@ -698,6 +718,8 @@ camera :Camera ,
 config :MissionConfig ,
 dem :DEM ,
 start_time :datetime ,
+_planning_window_end :Optional [datetime ]=None ,
+_replan_count :int =0 ,
 )->Plan :
     if start_time .tzinfo is not None :
         start_time =start_time .replace (tzinfo =None )
@@ -718,7 +740,7 @@ start_time :datetime ,
 
     altitude_m =camera .gsd_to_altitude (config .gsd_m )
 
-    mission_end_est =start_time +timedelta (hours =12 )
+    mission_end_est =_planning_window_end or start_time +timedelta (hours =12 )
 
     active_no_fly =_active_no_fly_zone_footprints (
     no_fly_zones ,altitude_m ,start_time ,mission_end_est 
@@ -766,6 +788,7 @@ start_time :datetime ,
         "выберите БВС с большей дальностью или уменьшите резерв."
         )
     uavs =ranged 
+    instances =UavInstance .expand_models (uavs )
 
     nf_survey_m :List [Polygon ]=[]
     for g in active_no_fly :
@@ -788,7 +811,7 @@ start_time :datetime ,
 
     angle =preferred_line_angle (unary_union (work_zones_m ),config .wind_direction_deg )
 
-    n_uavs =len (uavs )
+    n_uavs =len (instances )
     sub_areas_m :List [Polygon ]=[]
     for wzm in work_zones_m :
         if wzm .is_empty or wzm .area <MIN_SEGMENT_M **2 :
@@ -804,27 +827,38 @@ start_time :datetime ,
                 sub_areas_m .append (wzm )
 
     uav_order =sorted (
-    uavs ,
-    key =lambda u :available_flight_time (u ,config .reserve_energy_ratio )*u .speed_mps ,
+    instances ,
+    key =lambda instance :available_flight_time (instance .model ,config .reserve_energy_ratio )*instance .model .speed_mps ,
     reverse =True ,
     )
 
     sub_areas_m .sort (key =lambda p :p .area ,reverse =True )
-    assignments :List [Tuple [int ,Polygon ,UavModel ]]=[]
+    assignments :List [Tuple [int ,Polygon ,UavInstance ]]=[]
     for i ,sub_area in enumerate (sub_areas_m ):
         if sub_area .is_empty or sub_area .area <MIN_SEGMENT_M **2 :
             continue 
-        uav =uav_order [0 ]if config .mode =="min_flight_time"else uav_order [i %len (uav_order )]
-        assignments .append ((i ,sub_area ,uav ))
+        instance =uav_order [0 ]if config .mode =="min_flight_time"else uav_order [i %len (uav_order )]
+        assignments .append ((i ,sub_area ,instance ))
 
     uav_corridor ={}
-    for k ,name in enumerate (sorted ({u .name for _ ,_ ,u in assignments })):
-        uav_corridor [name ]=k *50.0 
+    assigned_instances ={instance .uav_id :instance for _ ,_ ,instance in assignments }
+    for k ,uav_id in enumerate (sorted (assigned_instances )):
+        model =assigned_instances [uav_id ].model 
+        base_transit =config .transit_altitude_m or min (altitude_m +200.0 ,700.0 )
+        available_levels =int ((model .max_altitude_m -base_transit )//config .planning_vertical_m ())+1 
+        if available_levels <=0 :
+            raise ValueError (
+                f"БВС {uav_id } не может использовать базовый транзитный эшелон "
+                f"{base_transit :.0f} м AGL при максимуме {model .max_altitude_m :.0f} м AGL"
+            )
+        uav_corridor [uav_id ]=(k %available_levels )*config .planning_vertical_m ()
 
     flights :List [Flight ]=[]
     flight_index =0 
 
-    for i ,sub_area ,uav in assignments :
+    for i ,sub_area ,instance in assignments :
+        uav =instance .model 
+        uav_id =instance .uav_id 
 
         swath =camera .footprint_width (altitude_m )
         spacing =swath *(1.0 -config .effective_across_overlap ())
@@ -851,10 +885,10 @@ start_time :datetime ,
             делит чанк пополам и пробует снова (детуры длиннее оценки)."""
             nonlocal flight_index 
             flight =_flight_from_lines (
-            chunk ,uav ,camera ,config ,landing_sites ,projector ,dem ,flight_index ,
+            chunk ,uav ,uav_id ,camera ,config ,landing_sites ,projector ,dem ,flight_index ,
             forbidden_for_transit =forbidden_for_transit ,
             forbidden_for_return =forbidden_for_return ,
-            corridor_offset_m =uav_corridor .get (uav .name ,0.0 ),
+            corridor_offset_m =uav_corridor .get (uav_id ,0.0 ),
             )
             if flight is None :
                 return 
@@ -887,6 +921,16 @@ start_time :datetime ,
 
     flights =schedule_flights (flights ,config .mode ,start_time )
     real_end =max (f .start_time +timedelta (seconds =f .duration_s )for f in flights )
+    if real_end >mission_end_est :
+        if _replan_count >=MAX_WINDOW_REPLANS :
+            raise ValueError (
+                "Не удалось стабилизировать временное окно миссии после изменения расписания. "
+                "Уменьшите объём работ, число конфликтующих вылетов или задайте другое время старта."
+            )
+        return _build_plan_single (
+            zone ,no_fly_zones ,obstacles ,landing_sites ,uavs ,camera ,config ,dem ,start_time ,
+            _planning_window_end =real_end ,_replan_count =_replan_count +1 ,
+        )
     active_no_fly_v2 =_active_no_fly_zone_footprints (
     no_fly_zones ,altitude_m ,start_time ,real_end 
     )
@@ -938,10 +982,82 @@ start_time :datetime ,
     total_time_s =total_time_s ,
     total_flight_time_s =total_flight_time_s ,
     num_flights =len (flights ),
-    num_uavs =len (set (f .uav_model for f in flights )),
+    num_uavs =len (set (f .uav_id for f in flights )), 
     total_length_m =total_length_m ,
     energy_used_wh =energy_used_wh ,
     mode =config .mode ,
     coverage_pct =coverage_pct ,
     )
     return Plan (flights =flights ,analytics =analytics ,warnings =warnings )
+
+def _fleet_for_k (uavs :List [UavModel ],k :int ,reserve_ratio :float )->List [UavModel ]:
+    ranked =[]
+    for model_index ,uav in enumerate (uavs ):
+        score =available_flight_time (uav ,reserve_ratio )*uav .speed_mps 
+        ranked .extend ((score ,model_index )for _ in range (uav .count ))
+    ranked .sort (reverse =True )
+    selected :Dict [int ,int ]={}
+    for _ ,model_index in ranked [:k ]:
+        selected [model_index ]=selected .get (model_index ,0 )+1 
+    return [uav .model_copy (update ={"count":selected [i ]})for i ,uav in enumerate (uavs )if i in selected ]
+
+def build_plan (
+zone :Polygon ,
+no_fly_zones :List [NoFlyZone ],
+obstacles :List [Obstacle ],
+landing_sites :List [LandingSite ],
+uavs :List [UavModel ],
+camera :Camera ,
+config :MissionConfig ,
+dem :DEM ,
+start_time :datetime ,
+)->Plan :
+    if config .mode !="min_time":
+        return _build_plan_single (zone ,no_fly_zones ,obstacles ,landing_sites ,uavs ,camera ,config ,dem ,start_time )
+
+    from src .validation .constraints import validate_plan 
+
+    total_instances =sum (uav .count for uav in uavs )
+    candidates :List [Tuple [float ,str ,Plan ]]=[]
+    failures =[]
+    for k in range (1 ,total_instances +1 ):
+        candidate_fleet =_fleet_for_k (uavs ,k ,config .reserve_energy_ratio )
+        try :
+            plan =_build_plan_single (
+                zone ,no_fly_zones ,obstacles ,landing_sites ,candidate_fleet ,camera ,config ,dem ,start_time 
+            )
+            ok ,errors =validate_plan (
+                plan ,no_fly_zones ,obstacles ,landing_sites ,candidate_fleet ,config .reserve_energy_ratio ,dem ,config .planning_vertical_m () 
+            )
+            if ok :
+                candidates .append ((plan .analytics .total_time_s ,f"parallel_k={k }",plan ))
+            else :
+                failures .append (f"k={k }: {errors [0 ]}")
+        except ValueError as exc :
+            failures .append (f"k={k }: {exc }")
+
+    sequential_config =config .model_copy (update ={"mode":"min_flight_time"})
+    try :
+        sequential =_build_plan_single (
+            zone ,no_fly_zones ,obstacles ,landing_sites ,uavs ,camera ,sequential_config ,dem ,start_time 
+        )
+        ok ,errors =validate_plan (
+            sequential ,no_fly_zones ,obstacles ,landing_sites ,uavs ,config .reserve_energy_ratio ,dem ,config .planning_vertical_m () 
+        )
+        if ok :
+            candidates .append ((sequential .analytics .total_time_s ,"sequential",sequential ))
+        else :
+            failures .append (f"sequential: {errors [0 ]}")
+    except ValueError as exc :
+        failures .append (f"sequential: {exc }")
+
+    if not candidates :
+        details =" ".join (failures [:3 ])
+        raise ValueError (f"Не найден валидный кандидат min_time. {details }")
+    _ ,strategy ,best =min (candidates ,key =lambda item :item [0 ])
+    best .analytics .mode ="min_time"
+    best .warnings .append (
+        f"min_time: выбран кандидат {strategy } из {len (candidates )} валидных; "
+        f"время проекта {best .analytics .total_time_s /60 :.1f} мин"
+    )
+    return best 

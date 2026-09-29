@@ -14,7 +14,9 @@ def _make_placemark (flight :Flight ,seg :FlightSegment ,idx :int )->etree .Elem
     desc =etree .SubElement (placemark ,"{%s}description"%NS )
     desc .text =(
     f"uav: {flight .uav_name }\n"
+    f"uav_id: {flight .uav_id }\n"
     f"model: {flight .uav_model }\n"
+    f"type: {flight .uav_type .value }\n"
     f"segment: {idx }\n"
     f"kind: {seg .kind .value }\n"
     f"duration_s: {seg .duration_s :.1f}\n"

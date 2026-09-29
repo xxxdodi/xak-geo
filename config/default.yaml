@@ -12,7 +12,9 @@ mission:
   overlap_across: null  # null = использовать умолчание по виду съёмки
   wind_direction_deg: 90
   wind_speed_mps: 5
-  transit_altitude_m: 250
+  transit_altitude_m: 250  # AGL; выходные waypoint экспортируются в AMSL
+  regulatory_vertical_m: 100
+  vertical_margin_m: 20
   reserve_energy_ratio: 0.2
   turnaround_buffer_m: 100
   mode: min_time  # min_time | min_flight_time

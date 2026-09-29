@@ -143,13 +143,16 @@ dem_path :str |None =Form (None ),
     try :
         plan =build_plan (zone_geom ,nf ,obs ,landings ,fleet ,cam ,cfg ,dem ,t0 )
     except ValueError as exc :
-        raise HTTPException (status_code =400 ,detail ={"violations":[str (exc )]})from exc 
-    ok ,errors =validate_plan (plan ,nf ,obs ,landings ,fleet ,cfg .reserve_energy_ratio )
+        message =str (exc )
+        raise HTTPException (status_code =400 ,detail ={
+        "errors":[message ],"warnings":[],"violations":[message ],
+        })from exc 
+    ok ,errors =validate_plan (plan ,nf ,obs ,landings ,fleet ,cfg .reserve_energy_ratio ,dem ,cfg .planning_vertical_m ())
     if not ok and cfg .mode =="min_time":
 
         from src .planner .scheduler import schedule_flights 
         plan .flights =schedule_flights (plan .flights ,"min_flight_time",t0 )
-        ok ,errors =validate_plan (plan ,nf ,obs ,landings ,fleet ,cfg .reserve_energy_ratio )
+        ok ,errors =validate_plan (plan ,nf ,obs ,landings ,fleet ,cfg .reserve_energy_ratio ,dem ,cfg .planning_vertical_m ())
         if ok :
             plan .warnings .append (
             "План переведён в последовательный режим: параллельная схема "
@@ -160,6 +163,8 @@ dem_path :str |None =Form (None ),
             )
     if not ok :
         raise HTTPException (status_code =400 ,detail ={
+        "errors":errors ,
+        "warnings":plan .warnings ,
         "violations":errors ,
         "recommendation":(
         "Увеличьте число БВС или точек посадки, выберите модели с большей "

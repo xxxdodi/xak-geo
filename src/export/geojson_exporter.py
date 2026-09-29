@@ -9,7 +9,9 @@ def _segment_to_feature (flight :Flight ,seg :FlightSegment ,idx :int )->Dict [s
     "type":"Feature",
     "properties":{
     "uav":flight .uav_name ,
+    "uav_id":flight .uav_id ,
     "uav_model":flight .uav_model ,
+    "uav_type":flight .uav_type .value ,
     "segment_index":idx ,
     "segment_kind":seg .kind .value ,
     "duration_s":round (seg .duration_s ,2 ),

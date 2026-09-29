@@ -2,7 +2,7 @@ from datetime import datetime ,timedelta
 from typing import Dict ,List ,Optional ,Tuple 
 from math import radians ,sin ,cos ,sqrt ,atan2 
 
-from src .models import Flight ,FlightSegment ,SegmentKind 
+from src .models import Flight ,FlightSegment ,SegmentKind ,UavType 
 from src .geometry .projections import Projector 
 
 def _shift_flight_times (flight :Flight ,delta :timedelta ):
@@ -86,14 +86,13 @@ vert_limit :float ,
             v =abs (za -zb )
             limit =limit_h +a0 [4 ]+b0 [4 ]
             margin =h -limit 
-            if margin <worst_margin :
+            if margin <0 and v <vert_limit and (worst is None or margin <worst_margin ):
                 worst_margin =margin 
-                if margin <0 and v <vert_limit :
-                    worst =(h ,v ,t_star )
+                worst =(h ,v ,t_star )
     return worst 
 
-def _uav_buffer (uav_model :str )->float :
-    return 300.0 if uav_model .lower ()=="plane"else 50.0 
+def _uav_buffer (uav_type :UavType )->float :
+    return 300.0 if uav_type ==UavType .PLANE else 50.0 
 
 def _conflict_between (flight_a :Flight ,flight_b :Flight )->bool :
     """Проверяет опасное сближение аналитически — по минимуму расстояния
@@ -111,7 +110,7 @@ def _conflict_between (flight_a :Flight ,flight_b :Flight )->bool :
     tr_b =_flight_track (flight_b ,projector )
     if len (tr_a )<2 or len (tr_b )<2 :
         return False 
-    limit_h =max (_uav_buffer (flight_a .uav_model ),_uav_buffer (flight_b .uav_model ))
+    limit_h =max (_uav_buffer (flight_a .uav_type ),_uav_buffer (flight_b .uav_type ))
     return _conflict_info (tr_a ,tr_b ,limit_h ,100.0 )is not None 
 
 def schedule_flights (
@@ -120,6 +119,7 @@ mode :str ,
 start_time :datetime ,
 interval_between_flights_s :float =60.0 ,
 uav_turnaround_s :float =300.0 ,
+conflict_search_step_s :float =30.0 ,
 )->List [Flight ]:
     """Назначает время старта каждому вылету с гарантией безопасного разведения.
     min_time — пытается запускать параллельно, но сдвигает при конфликтах.
@@ -146,18 +146,21 @@ uav_turnaround_s :float =300.0 ,
     uav_free_at :Dict [str ,datetime ]={}
 
     for idx ,flight in ordered :
-        earliest_for_uav =uav_free_at .get (flight .uav_model ,start_time )
+        earliest_for_uav =uav_free_at .get (flight .uav_id ,start_time )
 
         if mode =="min_flight_time":
             candidates =[max (end_times .values (),default =start_time )]
         else :
-
-            candidates =[start_time ]
-
-            for _ ,other in scheduled :
-                candidates .append (
-                other .start_time +timedelta (seconds =other .duration_s +interval_between_flights_s )
-                )
+            last_end =max (
+                (other .start_time +timedelta (seconds =other .duration_s )for _ ,other in scheduled ),
+                default =start_time ,
+            )
+            horizon_s =max (0.0 ,(last_end -start_time ).total_seconds ()+interval_between_flights_s )
+            steps =int (horizon_s //conflict_search_step_s )+1 
+            candidates =[
+                start_time +timedelta (seconds =step *conflict_search_step_s )
+                for step in range (steps +1 )
+            ]
         candidates =sorted ({max (c ,earliest_for_uav )for c in candidates })
 
         placed =False 
@@ -187,7 +190,7 @@ uav_turnaround_s :float =300.0 ,
 
         end_times [idx ]=flight .start_time +timedelta (seconds =flight .duration_s )
 
-        uav_free_at [flight .uav_model ]=(
+        uav_free_at [flight .uav_id ]=(
         flight .start_time 
         +timedelta (seconds =flight .duration_s +uav_turnaround_s )
         )

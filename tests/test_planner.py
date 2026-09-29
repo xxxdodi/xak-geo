@@ -2,7 +2,13 @@ import pytest
 from datetime import datetime 
 from shapely .geometry import Polygon ,Point 
 
-from src .models import Camera ,UavModel ,MissionConfig ,SurveyKind ,LandingSite ,NoFlyZone ,Obstacle 
+from src .models import (
+    Camera ,UavModel ,UavInstance ,UavType ,MissionConfig ,SurveyKind ,LandingSite ,NoFlyZone ,Obstacle ,
+    Flight ,FlightSegment ,Point3D ,SegmentKind ,Plan ,PlanAnalytics ,
+)
+from src .planner .energy import ground_speed_mps 
+from src .planner .scheduler import _uav_buffer ,_conflict_between 
+from src .planner .mission_builder import _shortest_detour ,_build_plan_single 
 from src .io .dem import DEM 
 from src .planner .mission_builder import build_plan 
 from src .validation .constraints import validate_plan 
@@ -272,7 +278,8 @@ def test_heterogeneous_fleet_assignment ():
     assert ok ,errors 
 
     models_used ={f .uav_model for f in plan .flights }
-    assert {"fast-plane","slow-quad"}<=models_used ,models_used 
+    assert models_used <= {"fast-plane","slow-quad"}
+    assert any ("min_time: выбран кандидат"in warning for warning in plan .warnings )
 
 def test_active_no_fly_zone_in_middle ():
     """Активная запретная зона посередине зоны — маршрут должен её обходить."""
@@ -343,3 +350,134 @@ def test_reserve_landing_site_selection ():
     ok ,errors =validate_plan (plan ,[],[],landing ,[uav ],cfg .reserve_energy_ratio )
     assert ok ,errors 
     assert any (f .landing_site in {"far","near"}for f in plan .flights )
+
+def test_uav_model_count_expands_to_unique_instances ():
+    model =_uav ("quad")
+    model .count =3 
+    instances =UavInstance .expand_models ([model ])
+    assert [u .uav_id for u in instances ]==["quad#1","quad#2","quad#3"]
+
+def test_plane_uses_plane_separation_buffer ():
+    assert _uav_buffer (UavType .PLANE )==300.0 
+    assert _uav_buffer (UavType .MULTIROTOR )==50.0 
+
+def test_ground_speed_accounts_for_headwind_and_tailwind ():
+    headwind =ground_speed_mps (22.0 ,(0.0 ,1.0 ),10.0 ,0.0 )
+    tailwind =ground_speed_mps (22.0 ,(0.0 ,-1.0 ),10.0 ,0.0 )
+    assert headwind ==pytest .approx (12.0 )
+    assert tailwind ==pytest .approx (32.0 )
+
+def test_echelon_step_uses_planning_vertical_minimum ():
+    cfg =_cfg (regulatory_vertical_m =100.0 ,vertical_margin_m =20.0 )
+    assert cfg .planning_vertical_m ()==120.0 
+
+def test_eight_uavs_reuse_echelons_below_max_altitude ():
+    uav =_uav ("fleet")
+    uav .count =8 
+    uav .max_altitude_m =500.0 
+    cfg =_cfg (gsd_m =0.04 ,transit_altitude_m =250.0 )
+    landing =[LandingSite (name ="base",geometry ={"type":"Point","coordinates":[30.3005 ,60.0005 ]})]
+    plan =_build_plan_single (
+        zone =_square_zone (),no_fly_zones =[],obstacles =[],landing_sites =landing ,
+        uavs =[uav ],camera =_camera (),config =cfg ,dem =DEM (None ),
+        start_time =datetime (2026 ,9 ,18 ,8 ,0 ,0 ),
+    )
+    transit_altitudes ={
+        round (wp .alt ,1 )for flight in plan .flights for segment in flight .segments 
+        if segment .kind .value =="transit"for wp in segment .waypoints 
+    }
+    assert transit_altitudes <= {250.0 ,370.0 ,490.0 }
+    assert len ({flight .uav_id for flight in plan .flights })==8 
+
+def _track_flight (uav_id ,uav_type ,lat ,alt ):
+    start =datetime (2026 ,9 ,18 ,8 ,0 ,0 )
+    points =[
+        Point3D (lon =30.3 ,lat =lat ,alt =alt ,time =start ),
+        Point3D (lon =30.31 ,lat =lat ,alt =alt ,time =start .replace (minute =1 )),
+    ]
+    return Flight (
+        uav_name =f"{uav_id }-flight",uav_id =uav_id ,uav_model =uav_id ,uav_type =uav_type ,
+        start_time =start ,segments =[FlightSegment (
+            kind =SegmentKind .SURVEY ,waypoints =points ,duration_s =60 ,length_m =550 ,
+        )],energy_reserve_ratio =1.0 ,duration_s =60 ,length_m =550 ,
+    )
+
+def _plan_from_flights (flights ):
+    return Plan (flights =flights ,analytics =PlanAnalytics (
+        total_time_s =60 ,total_flight_time_s =60 *len (flights ),num_flights =len (flights ),
+        num_uavs =len (flights ),total_length_m =550 *len (flights ),energy_used_wh =0 ,mode ="min_time",
+    ))
+
+def test_two_multirotors_200m_apart_do_not_conflict ():
+    first =_track_flight ("quad-1",UavType .MULTIROTOR ,60.0 ,100.0 )
+    second =_track_flight ("quad-2",UavType .MULTIROTOR ,60.0018 ,100.0 )
+    assert not _conflict_between (first ,second )
+    first .uav_type =UavType .PLANE 
+    second .uav_type =UavType .PLANE 
+    assert _conflict_between (first ,second )
+
+def test_planning_vertical_margin_is_warning_not_regulatory_error ():
+    from src .validation .constraints import check_inter_uav_planning_margin ,check_inter_uav_separation 
+    first =_track_flight ("quad-1",UavType .MULTIROTOR ,60.0 ,100.0 )
+    second =_track_flight ("quad-2",UavType .MULTIROTOR ,60.0 ,210.0 )
+    plan =_plan_from_flights ([first ,second ])
+    assert check_inter_uav_separation (plan )==[]
+    assert check_inter_uav_planning_margin (plan ,120.0 )
+
+def test_closed_obstacle_ring_has_no_unsafe_fallback ():
+    walls =[
+        Polygon ([(-10 ,-10 ),(10 ,-10 ),(10 ,-8 ),(-10 ,-8 )]),
+        Polygon ([(-10 ,8 ),(10 ,8 ),(10 ,10 ),(-10 ,10 )]),
+        Polygon ([(-10 ,-8 ),(-8 ,-8 ),(-8 ,8 ),(-10 ,8 )]),
+        Polygon ([(8 ,-8 ),(10 ,-8 ),(10 ,8 ),(8 ,8 )]),
+    ]
+    assert _shortest_detour ((0 ,0 ),(20 ,0 ),walls )is None 
+
+def test_dem_ridge_between_waypoints_violates_agl_limit ():
+    from src .validation .constraints import check_altitude_limits 
+
+    class RidgeDEM :
+        def elevation_m_cached (self ,lon ,lat ):
+            return 90.0 if 30.304 <=lon <=30.306 else 0.0 
+
+    flight =_track_flight ("plane",UavType .PLANE ,60.0 ,100.0 )
+    uav =UavModel (
+        name ="plane",uav_type ="plane",speed_mps =22 ,max_flight_time_s =3600 ,
+        min_altitude_m =50 ,max_altitude_m =500 ,
+    )
+    assert check_altitude_limits (_plan_from_flights ([flight ]),[uav ],RidgeDEM ())
+
+def test_late_no_fly_zone_forces_window_replan (monkeypatch ):
+    from datetime import timedelta 
+    import src .planner .mission_builder as builder 
+    from src .planner .scheduler import _shift_flight_times 
+
+    original_schedule =builder .schedule_flights 
+
+    def delayed_schedule (flights ,mode ,start_time ,**kwargs ):
+        scheduled =original_schedule (flights ,mode ,start_time ,**kwargs )
+        for flight in scheduled :
+            old_start =flight .start_time 
+            flight .start_time =old_start +timedelta (hours =13 )
+            _shift_flight_times (flight ,flight .start_time -old_start )
+        return scheduled 
+
+    monkeypatch .setattr (builder ,"schedule_flights",delayed_schedule )
+    zone =_square_zone ()
+    late_zone =NoFlyZone (
+        name ="late",geometry ={"type":"Polygon","coordinates":[list (zone .exterior .coords )]},
+        time_start =datetime (2026 ,9 ,18 ,20 ,30 ),time_end =datetime (2026 ,9 ,19 ,8 ,0 ),
+    )
+    landing =[LandingSite (name ="base",geometry ={"type":"Point","coordinates":[30.3005 ,60.0005 ]})]
+    with pytest .raises (ValueError ,match ="валидный кандидат|min_time|перекрыта"):
+        build_plan (zone ,[late_zone ],[],landing ,[_uav ()],_camera (),_cfg (),DEM (None ),datetime (2026 ,9 ,18 ,8 ,0 ))
+
+def test_min_time_portfolio_is_not_slower_than_one_uav ():
+    landing =[LandingSite (name ="base",geometry ={"type":"Point","coordinates":[30.3005 ,60.0005 ]})]
+    fleet =_uav ("fleet")
+    fleet .count =3 
+    cfg =_cfg (gsd_m =0.08 )
+    portfolio =build_plan (_square_zone (),[],[],landing ,[fleet ],_camera (),cfg ,DEM (None ),datetime (2026 ,9 ,18 ,8 ,0 ))
+    one =fleet .model_copy (update ={"count":1 })
+    baseline =build_plan (_square_zone (),[],[],landing ,[one ],_camera (),cfg ,DEM (None ),datetime (2026 ,9 ,18 ,8 ,0 ))
+    assert portfolio .analytics .total_time_s <=baseline .analytics .total_time_s 
